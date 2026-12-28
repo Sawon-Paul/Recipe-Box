@@ -1,185 +1,120 @@
 "use client";
-
-import { useState, useEffect } from "react";
-import { DndContext, DragOverlay, DragEndEvent, useSensor, useSensors, PointerSensor, TouchSensor } from "@dnd-kit/core";
-import { Recipe, recipeService } from "@/services/recipeService";
-import { startOfWeek, endOfWeek, addWeeks, subWeeks, format, addDays } from "date-fns";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { DndContext, DragOverlay, MouseSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { addDays, addWeeks, format, isSameDay, startOfWeek } from "date-fns";
+import { ChevronLeft, ChevronRight, Copy, Plus, X } from "lucide-react";
+import { messageFrom, useNotice } from "@/components/Notice";
+import type { Recipe } from "@/lib/recipes";
 import { mealPlanService } from "@/services/mealPlanService";
-import { MealPlanItem, DayOfWeek, MealType } from "@/types/mealPlan";
-import MealCalendar from "./MealCalendar";
-import RecipeSidebar from "./RecipeSidebar";
-import { DraggableRecipe } from "./DraggableRecipe";
+import { recipeService } from "@/services/recipeService";
+import { MEAL_TYPES, type DayOfWeek, type MealPlanItem, type MealType } from "@/types/mealPlan";
+
+const iso = (d: Date) => format(d, "yyyy-MM-dd");
+type Slot = { date: string; day: DayOfWeek; mealType: MealType };
+
+function DragRecipe({ recipe }: { recipe: Recipe }) {
+  const { setNodeRef, listeners, isDragging } = useDraggable({ id: recipe.id, data: { recipe } });
+  return <li ref={setNodeRef} {...listeners} className={`cursor-grab truncate py-2.5 ${isDragging ? "opacity-40" : ""}`}>{recipe.title}</li>;
+}
+function MealSlot({ slot, items, onAdd, onRemove }: { slot: Slot; items: { id: string; recipe: Recipe }[]; onAdd: () => void; onRemove: (id: string) => void }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `${slot.date}-${slot.mealType}`, data: slot });
+  return (
+    <div ref={setNodeRef} className={`border-b border-line px-3 py-2 lg:min-h-28 ${isOver ? "bg-[#dff3d3]" : ""}`}>
+      <div className="flex items-center justify-between">
+        <span className="text-sm text-soft">{slot.mealType}</span>
+        <button className="icon-btn -mr-2 text-leaf" onClick={onAdd} aria-label={`Add to ${slot.day} ${slot.mealType.toLowerCase()}`}><Plus size={18} /></button>
+      </div>
+      <ul>{items.map(({ id, recipe }) => (
+        <li key={id} className="flex items-start gap-1 pb-1.5 font-semibold leading-snug">
+          <Link href={`/dashboard/recipe/${recipe.id}`} className="min-w-0 flex-1 break-words hover:underline">{recipe.title}</Link>
+          <button className="-my-1 -mr-1 grid size-8 shrink-0 place-items-center text-soft hover:text-rule" onClick={() => onRemove(id)} aria-label={`Remove ${recipe.title} from ${slot.day}`}><X size={15} /></button>
+        </li>))}
+      </ul>
+    </div>
+  );
+}
 
 export default function MealPlannerPage() {
-    const [recipes, setRecipes] = useState<Recipe[]>([]);
-    const [mealPlan, setMealPlan] = useState<MealPlanItem[]>([]);
-    const [activeRecipe, setActiveRecipe] = useState<Recipe | null>(null);
-    const [currentWeekStart, setCurrentWeekStart] = useState(startOfWeek(new Date(), { weekStartsOn: 1 }));
+  const notice = useNotice(), router = useRouter(), adding = useSearchParams().get("add");
+  const [recipes, setRecipes] = useState<Recipe[] | null>(null), [plan, setPlan] = useState<MealPlanItem[]>([]), [failed, setFailed] = useState(false), [tries, setTries] = useState(0);
+  const [week, setWeek] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 })), [dragging, setDragging] = useState<Recipe | null>(null);
+  const [slot, setSlot] = useState<Slot | null>(null), [search, setSearch] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null), sensors = useSensors(useSensor(MouseSensor, { activationConstraint: { distance: 6 } }));
+  const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(week, i)), [week]);
+  const start = iso(days[0]), end = iso(days[6]), chosen = recipes?.find((r) => r.id === adding);
 
-    const sensors = useSensors(
-        useSensor(PointerSensor, {
-            activationConstraint: {
-                distance: 8,
-            },
-        }),
-        useSensor(TouchSensor)
-    );
+  useEffect(() => {
+    let live = true;
+    Promise.all([recipeService.list(), mealPlanService.list(start, end)])
+      .then(([r, p]) => { if (live) { setRecipes(r); setPlan(p); setFailed(false); } })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [start, end, tries]);
 
-    const weekDates = Array.from({ length: 7 }).map((_, i) => {
-        const date = addDays(currentWeekStart, i);
-        return {
-            date: date,
-            dateString: format(date, "yyyy-MM-dd"),
-            dayName: format(date, "EEEE") as DayOfWeek,
-            displayDate: format(date, "MMM d"),
-        };
-    });
+  const add = async (recipe: Recipe, to: Slot) => {
+    dialog.current?.close();
+    try { const saved = await mealPlanService.add([{ ...to, recipeId: recipe.id, order: plan.length }]); setPlan((p) => [...p, ...saved]); notice(`${recipe.title} added to ${to.day}`); if (adding) router.replace("/dashboard/meal-planner"); }
+    catch (e) { notice(messageFrom(e, "Couldn't add that meal. Please try again.")); }
+  };
+  const open = (to: Slot) => { if (chosen) return add(chosen, to); setSlot(to); setSearch(""); dialog.current?.showModal(); };
+  const remove = async (id: string) => {
+    const item = plan.find((p) => p.id === id)!;
+    setPlan((p) => p.filter((x) => x.id !== id));
+    try {
+      await mealPlanService.remove(id);
+      notice("Meal removed", { label: "Undo", run: async () => { try { const back = await mealPlanService.add([item]); setPlan((p) => [...p, ...back]); } catch { notice("Couldn't undo that."); } } });
+    } catch { setPlan((p) => [...p, item]); notice("Couldn't remove that meal. Please try again."); }
+  };
+  const clear = async () => {
+    if (!confirm(`Clear all meals from ${format(days[0], "d MMM")} to ${format(days[6], "d MMM")}? Other weeks stay as they are.`)) return;
+    try { await mealPlanService.clearRange(start, end); setPlan([]); notice("Week cleared"); } catch { notice("Couldn't clear the week. Please try again."); }
+  };
+  const copyLast = async () => {
+    try {
+      const last = await mealPlanService.list(iso(addDays(week, -7)), iso(addDays(week, -1)));
+      if (!last.length) return notice("Last week has no meals to copy.");
+      const saved = await mealPlanService.add(last.map((m, i) => ({ ...m, date: iso(addDays(new Date(`${m.date}T00:00:00`), 7)), order: plan.length + i })));
+      setPlan((p) => [...p, ...saved]); notice(`${saved.length} ${saved.length === 1 ? "meal" : "meals"} copied from last week`);
+    } catch { notice("Couldn't copy last week. Please try again."); }
+  };
+  const drop = ({ active, over }: DragEndEvent) => { setDragging(null); if (over) add(active.data.current!.recipe, over.data.current as Slot); };
+  const matches = (recipes ?? []).filter((r) => r.title.toLowerCase().includes(search.toLowerCase()));
 
-    useEffect(() => {
-        const fetchData = async () => {
-            const startDate = format(currentWeekStart, "yyyy-MM-dd");
-            const endDate = format(endOfWeek(currentWeekStart, { weekStartsOn: 1 }), "yyyy-MM-dd");
-
-            const [recipesResult, mealPlanResult] = await Promise.allSettled([
-                recipeService.getUserRecipes(),
-                mealPlanService.getMealPlan(startDate, endDate),
-            ]);
-
-            if (recipesResult.status === "fulfilled") {
-                setRecipes(recipesResult.value || []);
-            } else {
-                console.error("Failed to fetch recipes:", recipesResult.reason);
-            }
-
-            if (mealPlanResult.status === "fulfilled") {
-                setMealPlan(mealPlanResult.value || []);
-            } else {
-                console.error("Failed to fetch meal plan:", JSON.stringify(mealPlanResult.reason, null, 2));
-            }
-        };
-        fetchData();
-    }, [currentWeekStart]);
-
-    const handlePreviousWeek = () => {
-        setCurrentWeekStart((prev: Date) => subWeeks(prev, 1));
-    };
-
-    const handleNextWeek = () => {
-        setCurrentWeekStart((prev: Date) => addWeeks(prev, 1));
-    };
-
-    const handleDragStart = (event: any) => {
-        const { active } = event;
-        const recipe = active.data.current?.recipe;
-        if (recipe) {
-            setActiveRecipe(recipe);
-        }
-    };
-
-    const handleDragEnd = async (event: DragEndEvent) => {
-        const { active, over } = event;
-        setActiveRecipe(null);
-
-        if (!over) return;
-
-        const recipe = active.data.current?.recipe as Recipe;
-        const overId = over.id as string; // Format: "DateString-MealType"
-
-        if (recipe && overId) {
-            const [dateString, mealType] = overId.split("::") as [string, MealType];
-            const targetDateObj = weekDates.find(d => d.dateString === dateString);
-
-            if (targetDateObj && mealType) {
-                try {
-                    const newItem = await mealPlanService.addToMealPlan({
-                        recipeId: recipe.id!,
-                        day: targetDateObj.dayName,
-                        date: dateString,
-                        mealType,
-                        order: mealPlan.length,
-                    });
-                    setMealPlan((prev) => [...prev, newItem]);
-                } catch (error) {
-                    console.error("Failed to add to meal plan:", error);
-                    alert("Failed to save meal plan. Please try again.");
-                }
-            }
-        }
-    };
-
-    const handleRemoveItem = async (id: string) => {
-        try {
-            await mealPlanService.removeFromMealPlan(id);
-            setMealPlan((prev) => prev.filter((item) => item.id !== id));
-        } catch (error) {
-            console.error("Failed to remove item:", error);
-            alert("Failed to remove item. Please try again.");
-        }
-    };
-
-    const handleClearPlan = async () => {
-        if (confirm("Are you sure you want to clear the entire meal plan for this week?")) {
-            // Note: This needs to be updated in service to only clear current week if desired, 
-            // but for now keeping as is (clears all) or we can update service later.
-            // Actually, let's just clear UI for now and assume service clears all. 
-            // Ideally we should update service to clear only range.
-            try {
-                await mealPlanService.clearMealPlan();
-                setMealPlan([]);
-            } catch (error) {
-                console.error("Failed to clear plan:", error);
-                alert("Failed to clear plan. Please try again.");
-            }
-        }
-    };
-
-    return (
-        <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-            <div className="flex h-[calc(100vh-8rem)] gap-6">
-                <div className="flex-1 bg-white rounded-xl shadow-sm border border-gray-100 p-6 overflow-y-auto flex flex-col">
-                    <div className="flex justify-between items-center mb-6">
-                        <div>
-                            <h1 className="text-2xl font-bold text-gray-900">Meal Calendar</h1>
-                            <p className="text-gray-500">Drag & drop to plan your perfect week.</p>
-                        </div>
-
-                        <button
-                            onClick={handleClearPlan}
-                            className="px-4 py-2 text-sm font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition-colors"
-                        >
-                            Clear Plan
-                        </button>
-                    </div>
-
-                    <MealCalendar mealPlan={mealPlan} recipes={recipes} onRemoveItem={handleRemoveItem} weekDates={weekDates} />
-                </div>
-
-                <div className="w-80 bg-white rounded-xl shadow-sm border border-gray-100 p-6 overflow-y-auto flex flex-col">
-                    <div className="flex items-center justify-between bg-green-50 rounded-lg p-2 mb-6">
-                        <button onClick={handlePreviousWeek} className="p-1 hover:bg-white rounded-md transition-all shadow-sm">
-                            <ChevronLeft className="w-5 h-5 text-gray-600" />
-                        </button>
-                        <span className="font-medium text-gray-900 text-sm">
-                            {format(currentWeekStart, "MMM d")} - {format(endOfWeek(currentWeekStart, { weekStartsOn: 1 }), "MMM d, yyyy")}
-                        </span>
-                        <button onClick={handleNextWeek} className="p-1 hover:bg-white rounded-md transition-all shadow-sm">
-                            <ChevronRight className="w-5 h-5 text-gray-600" />
-                        </button>
-                    </div>
-
-                    <h2 className="text-xl font-bold text-gray-900 mb-4">Your Recipes</h2>
-                    <RecipeSidebar recipes={recipes} />
-                </div>
-            </div>
-
-            <DragOverlay>
-                {activeRecipe ? (
-                    <div className="opacity-80 rotate-3 cursor-grabbing pointer-events-none w-64">
-                        <DraggableRecipe recipe={activeRecipe} />
-                    </div>
-                ) : null}
-            </DragOverlay>
-        </DndContext>
-    );
+  return (
+    <DndContext id="planner" sensors={sensors} onDragStart={(e) => setDragging(e.active.data.current!.recipe)} onDragEnd={drop} onDragCancel={() => setDragging(null)}>
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <h1 className="mr-auto text-3xl sm:text-4xl">Meal planner</h1>
+        <button className="btn btn-plain" onClick={copyLast}><Copy size={17} aria-hidden /> Copy last week</button>
+        <button className="btn btn-danger" onClick={clear} disabled={!plan.length}>Clear week</button>
+      </div>
+      <div className="mb-4 flex items-center gap-1">
+        <button className="icon-btn" onClick={() => setWeek(addWeeks(week, -1))} aria-label="Previous week"><ChevronLeft /></button>
+        <h2 aria-live="polite" className="min-w-44 text-center text-lg">{format(days[0], "d MMM")} to {format(days[6], "d MMM yyyy")}</h2>
+        <button className="icon-btn" onClick={() => setWeek(addWeeks(week, 1))} aria-label="Next week"><ChevronRight /></button>
+      </div>
+      {chosen && <p className="mb-4 rounded-md bg-leaf px-4 py-3 text-white">Choose a slot for <strong>{chosen.title}</strong>: press + on any meal.</p>}
+      {failed ? <div role="alert" className="index-card p-8"><p className="mb-4">The planner didn&rsquo;t load. Check your connection.</p><button className="btn" onClick={() => setTries(tries + 1)}>Try again</button></div>
+        : !recipes ? <div role="status" className="skeleton h-96"><span className="sr-only">Loading</span></div>
+        : <div className="grid gap-6 xl:grid-cols-[1fr_15rem]">
+          <div className="index-card grid overflow-hidden lg:grid-cols-7">
+            {days.map((d) => (
+              <section key={iso(d)} className="border-edge lg:border-l lg:first:border-l-0">
+                <h3 className={`red-rule px-3 py-2 ${isSameDay(d, new Date()) ? "bg-[#eef8e6]" : ""}`}>{format(d, "EEE")} <span className="font-sans font-normal text-soft">{format(d, "d MMM")}</span></h3>
+                {MEAL_TYPES.map((mealType) => { const s = { date: iso(d), day: format(d, "EEEE") as DayOfWeek, mealType }; return <MealSlot key={mealType} slot={s} onAdd={() => open(s)} onRemove={remove} items={plan.filter((p) => p.date === s.date && p.mealType === mealType).flatMap((p) => { const recipe = recipes.find((r) => r.id === p.recipeId); return recipe ? [{ id: p.id, recipe }] : []; })} />; })}
+              </section>
+            ))}
+          </div>
+          <aside className="index-card hidden self-start p-5 xl:block"><h2 className="red-rule pb-2 text-lg">Drag a recipe in</h2><ul className="ruled max-h-[32rem] overflow-y-auto">{recipes.map((r) => <DragRecipe key={r.id} recipe={r} />)}</ul>{!recipes.length && <p className="pt-3 text-soft">No recipes yet.</p>}</aside>
+        </div>}
+      <DragOverlay>{dragging && <div className="index-card rotate-2 px-4 py-2.5 font-semibold shadow-lg">{dragging.title}</div>}</DragOverlay>
+      <dialog ref={dialog} aria-labelledby="pick" className="index-card m-auto w-[min(28rem,calc(100%-2rem))] p-5 backdrop:bg-ink/50">
+        <div className="red-rule flex items-center justify-between"><h2 id="pick" className="text-xl">{slot && `${slot.day} ${slot.mealType.toLowerCase()}`}</h2><button className="icon-btn" onClick={() => dialog.current?.close()} aria-label="Close"><X size={20} /></button></div>
+        <label className="my-3 block"><span className="sr-only">Find a recipe</span><input type="search" className="field" placeholder="Find a recipe" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
+        <ul className="ruled max-h-80 overflow-y-auto">{matches.map((r) => <li key={r.id}><button className="w-full px-1 py-3 text-left hover:bg-counter" onClick={() => slot && add(r, slot)}>{r.title} <span className="text-soft">{r.category}</span></button></li>)}</ul>
+        {!matches.length && <p className="py-3 text-soft">No recipe found. <Link href="/dashboard/add-recipe" className="font-semibold text-leaf underline">Add one</Link></p>}
+      </dialog>
+    </DndContext>
+  );
 }

@@ -1,94 +1,30 @@
 import { createClient } from "@/lib/supabase/client";
-import { MealPlanItem } from "@/types/mealPlan";
+import type { MealPlanItem } from "@/types/mealPlan";
+import { currentUserId } from "./recipeService";
 
 const supabase = createClient();
+type Row = { id: string; recipe_id: string; day: MealPlanItem["day"]; date: string; meal_type: MealPlanItem["mealType"]; order: number };
+const fromRow = (r: Row): MealPlanItem => ({ id: r.id, recipeId: r.recipe_id, day: r.day, date: r.date, mealType: r.meal_type, order: r.order });
 
 export const mealPlanService = {
-    async getMealPlan(startDate: string, endDate: string) {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        const { data, error } = await supabase
-            .from("meal_plans")
-            .select("*")
-            .eq("user_id", user.id)
-            .gte("date", startDate)
-            .lte("date", endDate)
-            .order("order", { ascending: true });
-
-        if (error) throw error;
-
-        return data.map((item: any) => ({
-            id: item.id,
-            recipeId: item.recipe_id,
-            day: item.day,
-            date: item.date,
-            mealType: item.meal_type,
-            order: item.order,
-        })) as MealPlanItem[];
-    },
-
-    async addToMealPlan(item: Omit<MealPlanItem, "id">) {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        const { data, error } = await supabase
-            .from("meal_plans")
-            .insert({
-                user_id: user.id,
-                recipe_id: item.recipeId,
-                day: item.day,
-                date: item.date,
-                meal_type: item.mealType,
-                order: item.order,
-            })
-            .select()
-            .single();
-
-        if (error) throw error;
-
-        return {
-            id: data.id,
-            recipeId: data.recipe_id,
-            day: data.day,
-            date: data.date,
-            mealType: data.meal_type,
-            order: data.order,
-        } as MealPlanItem;
-    },
-
-    async removeFromMealPlan(id: string) {
-        const { error } = await supabase
-            .from("meal_plans")
-            .delete()
-            .eq("id", id);
-
-        if (error) throw error;
-    },
-
-    async clearMealPlan() {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        const { error } = await supabase
-            .from("meal_plans")
-            .delete()
-            .eq("user_id", user.id);
-
-        if (error) throw error;
-    },
-
-    async clearMealPlanForRange(startDate: string, endDate: string) {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        const { error } = await supabase
-            .from("meal_plans")
-            .delete()
-            .eq("user_id", user.id)
-            .gte("date", startDate)
-            .lte("date", endDate);
-
-        if (error) throw error;
-    },
+  async list(start: string, end: string) {
+    const { data, error } = await supabase.from("meal_plans").select("*").eq("user_id", await currentUserId()).gte("date", start).lte("date", end).order("order");
+    if (error) throw error;
+    return (data as Row[]).map(fromRow);
+  },
+  async add(items: Omit<MealPlanItem, "id">[]) {
+    const user_id = await currentUserId();
+    const { data, error } = await supabase.from("meal_plans").insert(items.map((i) => ({ user_id, recipe_id: i.recipeId, day: i.day, date: i.date, meal_type: i.mealType, order: i.order }))).select();
+    if (error) throw error;
+    return (data as Row[]).map(fromRow);
+  },
+  async remove(id: string) {
+    const { error } = await supabase.from("meal_plans").delete().eq("id", id);
+    if (error) throw error;
+  },
+  /** Clears only the given dates, never the user's other weeks. */
+  async clearRange(start: string, end: string) {
+    const { error } = await supabase.from("meal_plans").delete().eq("user_id", await currentUserId()).gte("date", start).lte("date", end);
+    if (error) throw error;
+  },
 };

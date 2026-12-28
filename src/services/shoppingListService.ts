@@ -1,161 +1,51 @@
 import { createClient } from "@/lib/supabase/client";
-import { recipeService } from "./recipeService";
+import { aisleFor, ingredientLabel, type ListItem } from "@/lib/recipes";
 import { mealPlanService } from "./mealPlanService";
+import { currentUserId, recipeService } from "./recipeService";
 
-export interface ShoppingListItem {
-    id: string;
-    user_id: string;
-    name: string;
-    category: string;
-    is_checked: boolean;
-    created_at: string;
-    meal_plan_id?: string;
-}
-
+export type ShoppingListItem = ListItem & { meal_plan_id?: string | null };
 const supabase = createClient();
 
 export const shoppingListService = {
-    async getItems() {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        const { data, error } = await supabase
-            .from("shopping_list_items")
-            .select("*")
-            .order("created_at", { ascending: true });
-
-        if (error) throw error;
-        return data as ShoppingListItem[];
-    },
-
-    async addItem(name: string, category: string = "Other") {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        const { data, error } = await supabase
-            .from("shopping_list_items")
-            .insert([{ user_id: user.id, name, category }])
-            .select()
-            .single();
-
-        if (error) throw error;
-        return data as ShoppingListItem;
-    },
-
-    async toggleItem(id: string, isChecked: boolean) {
-        const { data, error } = await supabase
-            .from("shopping_list_items")
-            .update({ is_checked: isChecked })
-            .eq("id", id)
-            .select()
-            .single();
-
-        if (error) throw error;
-        return data as ShoppingListItem;
-    },
-
-    async deleteItem(id: string) {
-        const { error } = await supabase
-            .from("shopping_list_items")
-            .delete()
-            .eq("id", id);
-
-        if (error) throw error;
-    },
-
-    async clearList() {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        const { error } = await supabase
-            .from("shopping_list_items")
-            .delete()
-            .eq("user_id", user.id);
-
-        if (error) throw error;
-    },
-
-    async removeChecked() {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        const { error } = await supabase
-            .from("shopping_list_items")
-            .delete()
-            .eq("user_id", user.id)
-            .eq("is_checked", true);
-
-        if (error) throw error;
-    },
-
-    async syncFromMealPlan(startDate: string, endDate: string) {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        // 1. Get meal plans for range
-        const mealPlans = await mealPlanService.getMealPlan(startDate, endDate);
-
-        // 2. Get all recipes involved
-        // Optimization: Fetch all user recipes once (or we could fetch only specific IDs if we had a bulk method)
-        const allRecipes = await recipeService.getUserRecipes();
-        const recipesMap = new Map(allRecipes.map(r => [r.id, r]));
-
-        // 3. For each meal plan, sync items
-        for (const plan of mealPlans) {
-            const recipe = recipesMap.get(plan.recipeId);
-            if (!recipe) continue;
-
-            // Extract target ingredients
-            const targetIngredients: { name: string; category: string }[] = [];
-            if (recipe.ingredients && Array.isArray(recipe.ingredients)) {
-                recipe.ingredients.forEach((ing: any) => {
-                    const name = `${ing.qty} ${ing.unit} ${ing.name}`.trim();
-                    let category = "Other";
-                    const lowerName = ing.name.toLowerCase();
-                    if (["onion", "garlic", "tomato", "spinach", "lemon", "lettuce", "carrot", "pepper", "vegetable", "potato", "cucumber", "broccoli"].some(k => lowerName.includes(k))) category = "Produce";
-                    else if (["milk", "cheese", "egg", "butter", "yogurt", "cream"].some(k => lowerName.includes(k))) category = "Dairy & Eggs";
-                    else if (["chicken", "beef", "pork", "fish", "salmon", "meat", "shrimp", "steak", "bacon"].some(k => lowerName.includes(k))) category = "Meat & Fish";
-                    else if (["flour", "sugar", "salt", "oil", "rice", "pasta", "bean", "bread", "sauce", "spice", "honey", "vanilla"].some(k => lowerName.includes(k))) category = "Pantry Staples";
-
-                    targetIngredients.push({ name, category });
-                });
-            }
-
-            // Get existing items for this meal plan
-            const { data: existingItems } = await supabase
-                .from("shopping_list_items")
-                .select("*")
-                .eq("meal_plan_id", plan.id);
-
-            const existingNames = new Set(existingItems?.map(i => i.name.toLowerCase()) || []);
-            const targetNames = new Set(targetIngredients.map(i => i.name.toLowerCase()));
-
-            // Identify items to add
-            const toAdd = targetIngredients.filter(i => !existingNames.has(i.name.toLowerCase()));
-
-            // Identify items to remove (if recipe changed)
-            const toRemove = (existingItems || []).filter(i => !targetNames.has(i.name.toLowerCase()));
-
-            // Execute updates
-            if (toRemove.length > 0) {
-                await supabase
-                    .from("shopping_list_items")
-                    .delete()
-                    .in("id", toRemove.map(i => i.id));
-            }
-
-            if (toAdd.length > 0) {
-                const { error } = await supabase
-                    .from("shopping_list_items")
-                    .insert(toAdd.map(i => ({
-                        user_id: user.id,
-                        name: i.name,
-                        category: i.category,
-                        meal_plan_id: plan.id
-                    })));
-
-                if (error) console.error("Error adding items:", error);
-            }
-        }
+  async list() {
+    const { data, error } = await supabase.from("shopping_list_items").select("*").eq("user_id", await currentUserId()).order("created_at");
+    if (error) throw error;
+    return data as ShoppingListItem[];
+  },
+  async add(name: string) {
+    const { data, error } = await supabase.from("shopping_list_items").insert({ user_id: await currentUserId(), name, category: aisleFor(name) }).select().single();
+    if (error) throw error;
+    return data as ShoppingListItem;
+  },
+  async setChecked(ids: string[], is_checked: boolean) {
+    const { error } = await supabase.from("shopping_list_items").update({ is_checked }).in("id", ids);
+    if (error) throw error;
+  },
+  async remove(ids: string[]) {
+    if (!ids.length) return;
+    const { error } = await supabase.from("shopping_list_items").delete().in("id", ids);
+    if (error) throw error;
+  },
+  /** Makes the list match the planned meals: adds what is missing and drops what a changed recipe no longer needs. */
+  async syncFromMealPlan(start: string, end: string) {
+    const [user_id, plans, recipes, existing] = await Promise.all([currentUserId(), mealPlanService.list(start, end), recipeService.list(), this.list()]);
+    const byId = new Map(recipes.map((r) => [r.id, r]));
+    const add: object[] = [], drop: string[] = [];
+    for (const plan of plans) {
+      const recipe = byId.get(plan.recipeId);
+      if (!recipe) continue;
+      // The database allows each ingredient once per planned meal, so repeats inside a recipe are skipped.
+      const wanted = new Map((recipe.ingredients ?? []).filter((i) => i?.name).map((i) => [ingredientLabel(i).toLowerCase(), i]));
+      const have = existing.filter((i) => i.meal_plan_id === plan.id);
+      const haveNames = new Set(have.map((i) => i.name.toLowerCase()));
+      for (const [key, i] of wanted) if (!haveNames.has(key)) add.push({ user_id, name: ingredientLabel(i), category: aisleFor(i.name), meal_plan_id: plan.id });
+      drop.push(...have.filter((i) => !wanted.has(i.name.toLowerCase())).map((i) => i.id));
     }
+    await this.remove(drop);
+    if (add.length) {
+      const { error } = await supabase.from("shopping_list_items").insert(add);
+      if (error) throw error;
+    }
+    return { added: add.length, meals: plans.length };
+  },
 };

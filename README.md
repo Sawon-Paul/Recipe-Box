@@ -4,45 +4,47 @@ Save recipes, plan the week's meals and turn the plan into a shopping list.
 
 Live app: https://recipe-box-ruddy.vercel.app (sign in with Google)
 
+## Try it without any keys
+
+```
+npm install
+npm run demo
+```
+
+Open http://localhost:3000 and press "Log in with Google". This uses sample data and a small stand-in for Supabase in `demo`. Nothing leaves your computer, and changes disappear when you stop it. AI Chef gives sample answers.
+
 ## Features
 
-- Add, edit, delete and favourite recipes, with photos
-- Plan meals on a calendar by dragging recipes into place
-- Build a shopping list from the meal plan, or add items by hand
-- Ask the AI Chef for a recipe idea
-- Row-level security, so each user reads and changes only their own meal plans and shopping list
+- **Recipes:** search by name or ingredient, filter, sort, favourite, print and copy. Paste a whole ingredient list at once.
+- **Servings:** change the number of people and the amounts follow.
+- **Cook mode:** one large step at a time, with a timer for steps that mention a time. The screen stays on where the browser allows it.
+- **Planner:** drag recipes into the week, or tap + on a phone. Copy last week, or undo a removal.
+- **Shopping list:** filled from the plan, grouped by aisle, with matching amounts added up.
+- **AI Chef:** ask a cooking question, and save a suggested recipe to your box.
 
 ## Built with
 
 Next.js, React, TypeScript, Tailwind CSS, Supabase (database, sign-in and storage), dnd-kit, OpenRouter
 
-## Run it
+## Run it with your own Supabase project
 
 Create `.env.local`:
 
 ```
 NEXT_PUBLIC_SUPABASE_URL=
 NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_URL=
-SUPABASE_ANON_KEY=
-NEXT_PUBLIC_OPENROUTER_API_KEY=
+OPENROUTER_API_KEY=
 ```
 
-The two Supabase pairs take the same values. The OpenRouter key is only for the AI Chef. It is sent to the browser, so use a key with a low spending limit.
+`OPENROUTER_API_KEY` is only for AI Chef. It stays on the server, so never give it a `NEXT_PUBLIC_` name. `OPENROUTER_MODEL` can pick a different model.
+
+Run the files in `supabase/migrations` in this order: recipes, meal plans, date, shopping list, link, duplicates. Turn on Google sign-in in Supabase, then:
 
 ```
-npm install
 npm run dev
 ```
 
-Then open http://localhost:3000.
+## Tests
 
-The SQL for meal plans and shopping lists is in `supabase/migrations`. The `recipes` table is not included there and has to exist first.
-
-## Where things are
-
-| Folder | What it holds |
-|---|---|
-| `src/app/dashboard` | Recipes, meal planner, shopping list and AI Chef screens |
-| `src/services` | Database and AI calls |
-| `supabase/migrations` | Database tables and access rules |
+- `npm test` checks the recipe maths.
+- `npm run test:e2e` builds the app and tests it on desktop and phone sizes. It needs Google Chrome.

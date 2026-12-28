@@ -1,95 +1,24 @@
-"use client";
-
-import { Clock, Users, Heart, Eye } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { ingredientLabel, servingsLabel, timeLabel, type Recipe } from "@/lib/recipes";
+import FavoriteButton from "./FavoriteButton";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { recipeService } from "@/services/recipeService";
-
-interface RecipeCardProps {
-    id: string; // Add id prop
-    title: string;
-    description: string;
-    time: string;
-    servings: string | number;
-    image: string;
-    isFavorite?: boolean;
-}
-
-export default function RecipeCard({
-    id, // Destructure id
-    title,
-    description,
-    time,
-    servings,
-    image,
-    isFavorite = false,
-}: RecipeCardProps) {
-    const [favorite, setFavorite] = useState(isFavorite);
-    const [loading, setLoading] = useState(false);
-    const router = useRouter();
-
-    const handleToggleFavorite = async () => {
-        if (loading) return;
-        setLoading(true);
-        const newStatus = !favorite;
-        setFavorite(newStatus); // Optimistic update
-
-        try {
-            await recipeService.toggleFavorite(id, newStatus);
-            router.refresh(); // Refresh to update server state/filtering
-        } catch (error) {
-            console.error("Failed to toggle favorite:", JSON.stringify(error, null, 2));
-            setFavorite(!newStatus); // Revert on error
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    return (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-md transition-shadow">
-            {/* Image Container */}
-            <div className="relative h-48 w-full">
-                <Image
-                    src={image}
-                    alt={title}
-                    fill
-                    className="object-cover"
-                />
-                <button
-                    onClick={handleToggleFavorite}
-                    disabled={loading}
-                    className="absolute top-3 right-3 p-2 bg-white/80 backdrop-blur-sm rounded-full hover:bg-white transition-colors disabled:opacity-50"
-                >
-                    <Heart className={`h-5 w-5 ${favorite ? "fill-red-500 text-red-500" : "text-gray-600"}`} />
-                </button>
-            </div>
-
-            {/* Content */}
-            <div className="p-5">
-                <h3 className="text-lg font-bold text-gray-900 mb-2">{title}</h3>
-                <p className="text-gray-600 text-sm mb-4 line-clamp-2">{description}</p>
-
-                {/* Meta */}
-                <div className="flex items-center justify-between mt-auto">
-                    <div className="flex items-center gap-4 text-sm text-gray-500">
-                        <div className="flex items-center gap-1">
-                            <Clock className="h-4 w-4" />
-                            <span>{time}</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                            <Users className="h-4 w-4" />
-                            <span>{servings}</span>
-                        </div>
-                    </div>
-
-                    <Link href={`/dashboard/edit/${id}`} className="p-2 bg-yellow-50 rounded-full text-yellow-600 hover:bg-yellow-100 transition-colors">
-                        <Eye className="h-4 w-4" />
-                    </Link>
-                </div>
-            </div>
+export default function RecipeCard({ recipe: r }: { recipe: Recipe }) {
+  const lines = (r.ingredients ?? []).filter((i) => i?.name), shown = r.image_url ? 2 : 5;
+  return (
+    <article className="index-card group relative flex h-full flex-col overflow-hidden transition-transform hover:-translate-y-1">
+      {r.image_url && <div className="relative h-40"><Image src={r.image_url} alt="" fill sizes="(min-width:1024px) 400px, (min-width:640px) 50vw, 100vw" className="object-cover" unoptimized={r.image_url.startsWith("http:")} /></div>}
+      <div className="flex flex-1 flex-col px-5 pb-4 pt-3">
+        <div className="red-rule flex items-center justify-between gap-2 pb-1">
+          <h2 className="min-w-0 text-xl leading-tight"><Link href={`/dashboard/recipe/${r.id}`} className="after:absolute after:inset-0 group-hover:text-leaf">{r.title}</Link></h2>
+          <div className="relative z-10 -mr-2"><FavoriteButton id={r.id} title={r.title} initial={!!r.is_favorite} /></div>
         </div>
-    );
+        <ul className="ruled mb-3">
+          {lines.slice(0, shown).map((i, n) => <li key={n} className="truncate py-1.5 text-[.95rem]">{ingredientLabel(i)}</li>)}
+          {lines.length > shown && <li className="py-1.5 text-[.95rem] text-soft">and {lines.length - shown} more</li>}
+        </ul>
+        <p className="mt-auto text-sm text-soft">{[r.category, timeLabel(r.cooking_time), servingsLabel(r.servings)].filter(Boolean).join(", ")}</p>
+      </div>
+    </article>
+  );
 }

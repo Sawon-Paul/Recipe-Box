@@ -1,26 +1,36 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/* Look: ruled index cards from a kitchen recipe box. One red rule on top, blue lines below. */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-display: var(--font-head), var(--font-body), sans-serif;
+  --color-counter: #e8efe2; --color-card: #ffffff; --color-ink: #1b2a1d; --color-soft: #55645a;
+  --color-rule: #d63f2c; --color-line: #c3d6e6; --color-leaf: #215c2b; --color-leaf-dark: #17451f; --color-lime: #7fd84e; --color-edge: #cbd7c4;
 }
+:root { color-scheme: light; }
+body { background: var(--color-counter); color: var(--color-ink); }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.015em; text-wrap: balance; }
+:focus-visible { outline: 3px solid var(--color-leaf); outline-offset: 2px; }
+button:not(:disabled), [role="button"], select, label:has(input[type="checkbox"]) { cursor: pointer; }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@layer components {
+  .index-card { background: var(--color-card); border: 1px solid var(--color-edge); border-radius: 6px; box-shadow: 0 1px 0 #b9c7b1; }
+  .ruled li { border-bottom: 1px solid var(--color-line); }
+  .red-rule { border-bottom: 2px solid var(--color-rule); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 2.75rem; padding: .5rem 1.1rem; border-radius: 6px; font-weight: 600; background: var(--color-leaf); color: #fff; }
+  .btn:hover { background: var(--color-leaf-dark); }
+  .btn:disabled { opacity: .55; }
+  .btn-plain { background: #fff; color: var(--color-ink); border: 1px solid #9fb096; }
+  .btn-plain:hover { background: #f3f7f0; }
+  .btn-danger { background: #fff; color: #a92a1a; border: 1px solid #dba79f; }
+  .btn-danger:hover { background: #fdf1ef; }
+  .icon-btn { display: inline-grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 6px; flex: none; }
+  .icon-btn:hover { background: #edf3e9; }
+  .field { width: 100%; min-height: 2.75rem; padding: .55rem .8rem; background: #fff; border: 1px solid #8c9d84; border-radius: 6px; color: var(--color-ink); }
+  .field::placeholder { color: #6c7a69; }
+  .field-label { display: block; font-weight: 600; margin-bottom: .35rem; }
 }
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
-}
+.skeleton { background: #dbe5d4; border-radius: 6px; animation: breathe 1.4s ease-in-out infinite alternate; }
+@keyframes breathe { to { opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+@media print { .no-print { display: none !important; } body { background: #fff; } .index-card { border: 0; box-shadow: none; } }

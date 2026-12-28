@@ -1,181 +1,58 @@
 import { createClient } from "@/lib/supabase/client";
-
-export interface Recipe {
-    id?: string;
-    title: string;
-    cooking_time: string;
-    servings: string;
-    category: string;
-    ingredients: any[];
-    instructions: string;
-    image_url?: string;
-    user_id?: string;
-    created_at?: string;
-    is_favorite?: boolean;
-}
+import type { Recipe, RecipeDraft } from "@/lib/recipes";
 
 const supabase = createClient();
 
+export async function currentUserId() {
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) throw new Error("Your session has ended. Please log in again.");
+  return user.id;
+}
+
+/** Shrinks big phone photos before upload. Falls back to the original file if the browser can't read it. */
+async function shrink(file: File): Promise<Blob> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return (await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/webp", 0.85))) ?? file;
+  } catch { return file; }
+}
+async function uploadPhoto(file: File) {
+  const blob = await shrink(file), ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
+  const { data, error } = await supabase.storage.from("recipe").upload(`${crypto.randomUUID()}.${ext}`, blob, { contentType: blob.type });
+  if (error) throw error;
+  return supabase.storage.from("recipe").getPublicUrl(data.path).data.publicUrl;
+}
+
 export const recipeService = {
-    async addRecipe(recipe: Recipe, imageFile?: File) {
-        let imageUrl = "";
-
-        // Get current user
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        if (imageFile) {
-            const { data, error: uploadError } = await supabase.storage
-                .from("recipe")
-                .upload(`${Date.now()}-${imageFile.name}`, imageFile);
-
-            if (uploadError) {
-                throw uploadError;
-            }
-
-            const { data: publicUrlData } = supabase.storage
-                .from("recipe")
-                .getPublicUrl(data.path);
-
-            imageUrl = publicUrlData.publicUrl;
-        }
-
-        const { data, error } = await supabase
-            .from("recipes")
-            .insert([
-                {
-                    title: recipe.title,
-                    cooking_time: recipe.cooking_time,
-                    servings: recipe.servings,
-                    category: recipe.category,
-                    ingredients: recipe.ingredients,
-                    instructions: recipe.instructions,
-                    image_url: imageUrl,
-                    user_id: user.id, // Add user_id
-                    is_favorite: recipe.is_favorite || false,
-                },
-            ])
-            .select()
-            .single();
-
-        if (error) {
-            throw error;
-        }
-
-        return data;
-    },
-
-    async getRecipes() {
-        const { data, error } = await supabase
-            .from("recipes")
-            .select("*")
-            .order("created_at", { ascending: false });
-
-        if (error) {
-            console.error("Error fetching recipes:", error);
-            throw error;
-        }
-
-        return data;
-    },
-
-    async getUserRecipes() {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error("User not authenticated");
-
-        const { data, error } = await supabase
-            .from("recipes")
-            .select("*")
-            .eq("user_id", user.id)
-            .order("created_at", { ascending: false });
-
-        if (error) {
-            console.error("Error fetching user recipes:", error);
-            throw error;
-        }
-
-        return data;
-    },
-
-    async getRecipeById(id: string) {
-        const { data, error } = await supabase
-            .from("recipes")
-            .select("*")
-            .eq("id", id)
-            .single();
-
-        if (error) {
-            throw error;
-        }
-
-        return data;
-    },
-
-    async updateRecipe(id: string, recipe: Partial<Recipe>, imageFile?: File) {
-        let imageUrl = recipe.image_url;
-
-        if (imageFile) {
-            const { data, error: uploadError } = await supabase.storage
-                .from("recipe")
-                .upload(`${Date.now()}-${imageFile.name}`, imageFile);
-
-            if (uploadError) {
-                throw uploadError;
-            }
-
-            const { data: publicUrlData } = supabase.storage
-                .from("recipe")
-                .getPublicUrl(data.path);
-
-            imageUrl = publicUrlData.publicUrl;
-        }
-
-        const { data, error } = await supabase
-            .from("recipes")
-            .update({
-                title: recipe.title,
-                cooking_time: recipe.cooking_time,
-                servings: recipe.servings,
-                category: recipe.category,
-                ingredients: recipe.ingredients,
-                instructions: recipe.instructions,
-                image_url: imageUrl,
-                is_favorite: recipe.is_favorite,
-            })
-            .eq("id", id)
-            .select()
-            .single();
-
-        if (error) {
-            throw error;
-        }
-
-        return data;
-    },
-
-    async deleteRecipe(id: string) {
-        const { error } = await supabase
-            .from("recipes")
-            .delete()
-            .eq("id", id);
-
-        if (error) {
-            throw error;
-        }
-    },
-
-    async toggleFavorite(id: string, isFavorite: boolean) {
-        const { data, error } = await supabase
-            .from("recipes")
-            .update({ is_favorite: isFavorite })
-            .eq("id", id)
-            .select()
-            .single();
-
-        if (error) {
-            throw error;
-        }
-
-        return data;
-    },
+  async list() {
+    const { data, error } = await supabase.from("recipes").select("*").eq("user_id", await currentUserId()).order("title");
+    if (error) throw error;
+    return data as Recipe[];
+  },
+  async add(draft: RecipeDraft, photo?: File | null) {
+    const user_id = await currentUserId();
+    const image_url = photo ? await uploadPhoto(photo) : "";
+    const { data, error } = await supabase.from("recipes").insert({ ...draft, image_url, user_id, is_favorite: false }).select().single();
+    if (error) throw error;
+    return data as Recipe;
+  },
+  /** photo: a new file, null to remove the picture, or undefined to leave it alone. */
+  async update(id: string, draft: RecipeDraft, photo?: File | null) {
+    const image = photo === undefined ? {} : { image_url: photo ? await uploadPhoto(photo) : "" };
+    const { data, error } = await supabase.from("recipes").update({ ...draft, ...image }).eq("id", id).select().single();
+    if (error) throw error;
+    return data as Recipe;
+  },
+  async remove(id: string) {
+    const { error } = await supabase.from("recipes").delete().eq("id", id);
+    if (error) throw error;
+  },
+  async setFavorite(id: string, is_favorite: boolean) {
+    const { error } = await supabase.from("recipes").update({ is_favorite }).eq("id", id);
+    if (error) throw error;
+  },
 };

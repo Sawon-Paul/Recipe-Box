@@ -1,42 +1,17 @@
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { NoticeProvider } from "@/components/Notice";
+import { createClient } from "@/lib/supabase/server";
 import Header from "./Header";
 
-
-export default async function DashboardLayout({
-    children,
-}: {
-    children: React.ReactNode;
-}) {
-    const cookieStore = await cookies();
-    const supabase = createServerClient(
-        process.env.SUPABASE_URL!,
-        process.env.SUPABASE_ANON_KEY!,
-        {
-            cookies: {
-                get(name: string) {
-                    return cookieStore.get(name)?.value;
-                },
-            },
-        }
-    );
-
-    const {
-        data: { session },
-    } = await supabase.auth.getSession();
-
-    if (!session) {
-        redirect("/login");
-    }
-
-    return (
-        <div className="min-h-screen bg-gray-50 relative">
-            <Header userEmail={session.user.email} />
-            <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-                {children}
-            </main>
-
-        </div>
-    );
+export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  return (
+    <NoticeProvider>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 btn">Skip to content</a>
+      <Header email={user.email ?? ""} />
+      <main id="main" className="mx-auto max-w-7xl px-4 pb-28 pt-6 sm:px-6 md:pb-12 md:pt-10">{children}</main>
+    </NoticeProvider>
+  );
 }
