@@ -131,6 +131,7 @@ export function startServer(seed, port = 54399) {
         if (p === 'recover' || p === 'otp' || p === 'resend') { otps.set(body.email, '123456'); return send(200, {}) }
         if (p === 'verify') { const u = users.find((x) => x.email === body.email || x.pending === body.email); if (!u || body.token !== '123456') return send(403, { code: 403, error_code: 'otp_expired', msg: 'Token has expired or is invalid' }); if (u.pending) { u.email = u.pending; delete u.pending } return send(200, session(u)) }
         if (p === 'logout') return send(204)
+        if (p.startsWith('admin/users/') && req.method === 'GET') { const u = users.find((u) => u.id === p.split('/')[2]); return u ? send(200, { id: u.id, email: u.email, user_metadata: u.user_metadata ?? {}, app_metadata: {}, aud: 'authenticated' }) : send(404, { msg: 'User not found' }) }
         if (p.startsWith('admin/users/') && req.method === 'DELETE') { const id = p.split('/')[2], i = users.findIndex((u) => u.id === id); if (i >= 0) users.splice(i, 1); const prof = db.profiles?.find((r) => r.id === id); if (prof) api.remove('profiles', prof); return send(200, {}) }
         if (p === 'user') {
           if (!me) return send(401, { code: 401, error_code: 'no_authorization', msg: 'Not signed in' })
@@ -195,7 +196,12 @@ export function startServer(seed, port = 54399) {
     const peers = (topic) => [...sockets].filter((o) => o.channels.has(topic))
     const leave = (topic) => { const ch = s.channels.get(topic); s.channels.delete(topic); if (ch?.meta) for (const o of peers(topic)) o.push(topic, 'presence_diff', { joins: {}, leaves: { [ch.key]: { metas: [ch.meta] } } }) }
     ws.on('message', (buf, binary) => {
-      if (binary) return
+      if (binary) { // Supabase packs broadcasts as: kind, five lengths, encoding, the five strings, then the content
+        if (buf[0] !== 3) return
+        let at = 7; const [join_ref, ref, topic, event] = [1, 2, 3, 4, 5].map((i) => buf.subarray(at, (at += buf[i])).toString())
+        for (const o of peers(topic)) if (o !== s || s.channels.get(topic)?.self) o.push(topic, 'broadcast', { type: 'broadcast', event, payload: JSON.parse(buf.subarray(at)) })
+        return s.push(topic, 'phx_reply', { status: 'ok', response: {} }, ref, join_ref)
+      }
       const m = JSON.parse(buf); if (Array.isArray(m)) s.v2 = true
       const { topic, event, payload, ref, join_ref } = Array.isArray(m) ? { join_ref: m[0], ref: m[1], topic: m[2], event: m[3], payload: m[4] } : m
       const ok = (response = {}) => s.push(topic, 'phx_reply', { status: 'ok', response }, ref, join_ref)
