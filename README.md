@@ -1,36 +1,48 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Recipe Box
 
-## Getting Started
+Save recipes, plan the week's meals and turn the plan into a shopping list.
 
-First, run the development server:
+Live app: https://recipe-box-ruddy.vercel.app (sign in with Google)
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Features
+
+- Add, edit, delete and favourite recipes, with photos
+- Plan meals on a calendar by dragging recipes into place
+- Build a shopping list from the meal plan, or add items by hand
+- Ask the AI Chef for a recipe idea
+- Row-level security, so each user reads and changes only their own meal plans and shopping list
+
+## Built with
+
+Next.js, React, TypeScript, Tailwind CSS, Supabase (database, sign-in and storage), dnd-kit, OpenRouter
+
+## Run it
+
+Create `.env.local`:
+
+```
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_URL=
+SUPABASE_ANON_KEY=
+NEXT_PUBLIC_OPENROUTER_API_KEY=
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+The two Supabase pairs take the same values. The OpenRouter key is only for the AI Chef. It is sent to the browser, so use a key with a low spending limit.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```
+npm install
+npm run dev
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Then open http://localhost:3000.
 
-## Learn More
+The SQL for meal plans and shopping lists is in `supabase/migrations`. The `recipes` table is not included there and has to exist first.
 
-To learn more about Next.js, take a look at the following resources:
+## Where things are
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Folder | What it holds |
+|---|---|
+| `src/app/dashboard` | Recipes, meal planner, shopping list and AI Chef screens |
+| `src/services` | Database and AI calls |
+| `supabase/migrations` | Database tables and access rules |
