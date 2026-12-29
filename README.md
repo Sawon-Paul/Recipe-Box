@@ -38,7 +38,9 @@ OPENROUTER_API_KEY=
 
 `OPENROUTER_API_KEY` is only for AI Chef. It stays on the server, so never give it a `NEXT_PUBLIC_` name. `OPENROUTER_MODEL` can pick a different model.
 
-Run the files in `supabase/migrations` in this order: recipes, meal plans, date, shopping list, link, duplicates. Turn on Google sign-in in Supabase, then:
+For a new, empty Supabase project, run the files in `supabase/migrations` in the order of their names. If your project already has recipes, put this version online and then run only `20261229000001_photo_limits.sql`.
+
+Turn on Google sign-in in Supabase, then:
 
 ```
 npm run dev

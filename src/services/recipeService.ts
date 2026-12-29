@@ -9,20 +9,20 @@ export async function currentUserId() {
   return user.id;
 }
 
-/** Shrinks big phone photos before upload. Falls back to the original file if the browser can't read it. */
+/** Shrinks big phone photos before upload. Redrawing also removes hidden details, such as where a photo was taken. */
 async function shrink(file: File): Promise<Blob> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return (await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/webp", 0.85))) ?? file;
-  } catch { return file; }
+  const unreadable = () => new Error("That picture can't be opened. Try a JPG or PNG.");
+  const bitmap = await createImageBitmap(file).catch(() => { throw unreadable(); });
+  const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return new Promise((done, fail) => canvas.toBlob((blob) => (blob ? done(blob) : fail(unreadable())), "image/webp", 0.85));
 }
+/** Photos go in a folder named after the person, which is the only place the database lets them write. */
 async function uploadPhoto(file: File) {
-  const blob = await shrink(file), ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
-  const { data, error } = await supabase.storage.from("recipe").upload(`${crypto.randomUUID()}.${ext}`, blob, { contentType: blob.type });
+  const blob = await shrink(file), folder = await currentUserId(), ext = (blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg");
+  const { data, error } = await supabase.storage.from("recipe").upload(`${folder}/${crypto.randomUUID()}.${ext}`, blob, { contentType: blob.type });
   if (error) throw error;
   return supabase.storage.from("recipe").getPublicUrl(data.path).data.publicUrl;
 }
